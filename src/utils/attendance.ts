@@ -1,36 +1,6 @@
-import type { RosterStudent, TimeSlot, AttendanceCode } from '../types';
-
-export const DAYS_ORDER: TimeSlot['day'][] = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-];
-
-export const DAY_ABBR: Record<TimeSlot['day'], string> = {
-  Monday: 'M',
-  Tuesday: 'T',
-  Wednesday: 'W',
-  Thursday: 'TH',
-  Friday: 'F',
-  Saturday: 'S',
-};
-
-export const QR_BG_PRESETS = [
-  { name: 'Crisp White', value: '#FFFFFF' },
-  { name: 'Ice Blue', value: '#EFF6FF' },
-  { name: 'Soft Slate', value: '#F1F5F9' },
-  { name: 'Warm Cream', value: '#FEFCE8' },
-];
-
-export const QR_FG_PRESETS = [
-  { name: 'Deep Navy', value: '#0F172A' },
-  { name: 'Royal Blue', value: '#2563EB' },
-  { name: 'Indigo', value: '#3730A3' },
-  { name: 'Emerald Dark', value: '#065F46' },
-];
+import type { AttendanceCode, RosterStudent, TimeSlot } from '../types';
+import { DAY_ABBR, LATE_CUTOFF_MINS, PRESENT_CUTOFF_MINS } from '../constants';
+import { jsDayToName } from './date';
 
 export function sortRosterAZ(students: RosterStudent[]): RosterStudent[] {
   return [...students].sort((a, b) => {
@@ -47,10 +17,11 @@ export interface SessionColumn {
   week: number;
 }
 
+/** Monday-aligned weeks (Week 1..5), same logic as the prototype. */
 export function getSessionColumnsForMonth(
-  yearMonth: string, // "YYYY-MM"
+  yearMonth: string,
   slots: TimeSlot[],
-  weekFilter: string // "ALL" | "1" | "2" | "3" | "4" | "5"
+  weekFilter: string
 ): SessionColumn[] {
   const [yearStr, monthStr] = yearMonth.split('-');
   const year = Number(yearStr);
@@ -59,65 +30,54 @@ export function getSessionColumnsForMonth(
 
   const daysInMonth = new Date(year, month, 0).getDate();
   const activeDays = new Set(slots.map((s) => s.day));
+  const firstJsDay = new Date(year, month - 1, 1).getDay();
+  const mondayOffset = firstJsDay === 0 ? 6 : firstJsDay - 1;
   const cols: SessionColumn[] = [];
 
   for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
     const dt = new Date(year, month - 1, dayNum);
-    const jsDay = dt.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
-    const dayName: TimeSlot['day'] | null =
-      jsDay === 1
-        ? 'Monday'
-        : jsDay === 2
-        ? 'Tuesday'
-        : jsDay === 3
-        ? 'Wednesday'
-        : jsDay === 4
-        ? 'Thursday'
-        : jsDay === 5
-        ? 'Friday'
-        : jsDay === 6
-        ? 'Saturday'
-        : null;
+    const dayName = jsDayToName(dt.getDay());
+    if (!dayName || !activeDays.has(dayName)) continue;
 
-    if (dayName && activeDays.has(dayName)) {
-      const week = Math.ceil(dayNum / 7);
-      if (weekFilter === 'ALL' || String(week) === weekFilter) {
-        const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-        const shortLabel = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        cols.push({
-          isoDate,
-          shortLabel,
-          dayAbbr: DAY_ABBR[dayName],
-          week,
-        });
-      }
-    }
+    const week = Math.floor((dayNum - 1 + mondayOffset) / 7) + 1;
+    if (weekFilter !== 'ALL' && String(week) !== weekFilter) continue;
+
+    cols.push({
+      isoDate: `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`,
+      shortLabel: dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      dayAbbr: DAY_ABBR[dayName],
+      week,
+    });
   }
-
   return cols;
 }
 
-/**
- * Computes attendance status based on minutes elapsed since class start time:
- * - <= 15 mins: 'P' (Present)
- * - 16 to 30 mins: 'L' (Late)
- * - > 30 mins: 'A' (Absent / Locked)
- */
-export function evaluateScanStatus(
-  startTimeHHmm: string,
-  scanDate: Date = new Date()
-): { status: AttendanceCode; minutesElapsed: number; locked: boolean } {
-  const [hStr, mStr] = startTimeHHmm.split(':');
-  const startDt = new Date(scanDate);
-  startDt.setHours(Number(hStr || 0), Number(mStr || 0), 0, 0);
-
-  const diffMins = Math.floor((scanDate.getTime() - startDt.getTime()) / 60000);
-
-  if (diffMins <= 15) {
-    return { status: 'P', minutesElapsed: diffMins, locked: false };
+export function groupColumnsByWeek(cols: SessionColumn[]): { week: number; span: number }[] {
+  const out: { week: number; span: number }[] = [];
+  for (const c of cols) {
+    const last = out[out.length - 1];
+    if (last && last.week === c.week) last.span += 1;
+    else out.push({ week: c.week, span: 1 });
   }
-  if (diffMins <= 30) {
-    return { status: 'L', minutesElapsed: diffMins, locked: false };
-  }
-  return { status: 'A', minutesElapsed: diffMins, locked: true };
+  return out;
+}
+
+/** Today's meeting slot for a schedule, or undefined if there is no class today. */
+export function getTodaySlot(slots: TimeSlot[], now: Date = new Date()): TimeSlot | undefined {
+  const name = jsDayToName(now.getDay());
+  return name ? slots.find((s) => s.day === name) : undefined;
+}
+
+export function getElapsedMinutes(startHHmm: string, now: Date = new Date()): number {
+  const [h, m] = startHHmm.split(':').map(Number);
+  const start = new Date(now);
+  start.setHours(h || 0, m || 0, 0, 0);
+  return Math.floor((now.getTime() - start.getTime()) / 60000);
+}
+
+/** <=15 mins: P • 16–30 mins: L • >30 mins: A (locked). Arriving before start counts as P. */
+export function evaluateScanStatus(elapsedMins: number): { status: AttendanceCode; locked: boolean } {
+  if (elapsedMins <= PRESENT_CUTOFF_MINS) return { status: 'P', locked: false };
+  if (elapsedMins <= LATE_CUTOFF_MINS) return { status: 'L', locked: false };
+  return { status: 'A', locked: true };
 }
