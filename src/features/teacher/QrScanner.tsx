@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Camera } from 'lucide-react';
 import { cardCls, inputCls, labelCls } from '../../components/ui/inputStyles';
 import { useData } from '../../context/DataContext';
@@ -6,15 +6,17 @@ import { useQrScanner } from '../../hooks/useQrScanner';
 import { evaluateScanStatus, getElapsedMinutes, getTodaySlot } from '../../utils/attendance';
 import { toLocalISODate } from '../../utils/date';
 import { STUDENT_NUMBER_ERROR, cleanStudentNumber, isValidStudentNumber } from '../../utils/validation';
+import ScanPopup, { type ScanPopupData } from './ScanPopup';
 
-type Banner = { text: string; error?: boolean; success?: boolean } | null;
+const POPUP_MS = 3000;
 
 export default function QrScanner() {
   const { schedules, rosterMap, saveRecord } = useData();
   const [scheduleId, setScheduleId] = useState('');
   const [cameraOn, setCameraOn] = useState(false);
   const [manual, setManual] = useState('');
-  const [banner, setBanner] = useState<Banner>(null);
+  const [popup, setPopup] = useState<ScanPopupData | null>(null);
+  const popupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 'live' = real clock. Others simulate minutes after class start (for testing outside class hours).
   const [simElapsed, setSimElapsed] = useState<'live' | '5' | '22' | '35'>('live');
   const [now, setNow] = useState(() => new Date());
@@ -23,6 +25,26 @@ export default function QrScanner() {
     const id = setInterval(() => setNow(new Date()), 15000);
     return () => clearInterval(id);
   }, []);
+
+  // clear the popup timer if the page is left
+  useEffect(
+    () => () => {
+      if (popupTimer.current) clearTimeout(popupTimer.current);
+    },
+    []
+  );
+
+  /** Show the popup on top of the scanner for 3 seconds (a new scan replaces the current one). */
+  function showPopup(data: ScanPopupData) {
+    if (popupTimer.current) clearTimeout(popupTimer.current);
+    setPopup(data);
+    popupTimer.current = setTimeout(() => setPopup(null), POPUP_MS);
+  }
+
+  function dismissPopup() {
+    if (popupTimer.current) clearTimeout(popupTimer.current);
+    setPopup(null);
+  }
 
   const schedule = schedules.find((s) => s.id === scheduleId) ?? schedules[0];
   const todaySlot = schedule ? getTodaySlot(schedule.slots, now) : undefined;
@@ -36,29 +58,38 @@ export default function QrScanner() {
     const code = raw.trim();
     if (!code || !schedule) return;
     if (noClass || !rule || elapsed === null) {
-      return setBanner({ text: 'No class is scheduled today for this schedule.', error: true });
+      return showPopup({ kind: 'error', title: 'No class today', detail: 'No class is scheduled today for this schedule.' });
     }
 
     if (!isValidStudentNumber(code)) {
-      return setBanner({ text: `Invalid QR / ID. ${STUDENT_NUMBER_ERROR}`, error: true });
+      return showPopup({ kind: 'error', title: 'Invalid QR code', detail: STUDENT_NUMBER_ERROR });
     }
 
     const student = (rosterMap[schedule.id] ?? []).find((s) => s.student_number === code);
     if (!student) {
-      return setBanner({ text: `Student ${code} is not on this class roster.`, error: true });
+      return showPopup({ kind: 'error', title: 'Not on roster', studentNumber: code, detail: 'This student is not on the selected class roster.' });
     }
     const studentName = `${student.last_name}, ${student.first_name}`;
 
     const date = toLocalISODate();
     const err = await saveRecord(schedule.id, code, date, rule.status);
-    if (err) return setBanner({ text: err, error: true });
+    if (err) return showPopup({ kind: 'error', title: 'Could not save', detail: err });
 
     if (locked) {
-      setBanner({ text: `Scanning closed (${elapsed} mins in). ${studentName} (${code}) marked Absent (A).`, error: true });
+      showPopup({
+        kind: 'error',
+        title: 'Scanning closed',
+        name: studentName,
+        studentNumber: code,
+        detail: `${elapsed} mins after start — marked Absent (A).`,
+      });
     } else {
-      setBanner({
-        text: `Attendance added successfully! ${studentName} (${code}) — ${rule.status === 'P' ? 'Present (P)' : 'Late (L)'} • ${date}`,
-        success: true,
+      showPopup({
+        kind: rule.status === 'P' ? 'success' : 'late',
+        title: rule.status === 'P' ? 'Attendance recorded!' : 'Recorded as Late',
+        name: studentName,
+        studentNumber: code,
+        detail: `${rule.status === 'P' ? 'Present (P)' : 'Late (L)'} • ${date}`,
       });
     }
   }
@@ -104,7 +135,7 @@ export default function QrScanner() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Active Class Schedule</label>
-          <select className={inputCls} value={schedule?.id ?? ''} onChange={(e) => { setScheduleId(e.target.value); setBanner(null); }}>
+          <select className={inputCls} value={schedule?.id ?? ''} onChange={(e) => { setScheduleId(e.target.value); dismissPopup(); }}>
             {schedules.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.code} — {s.section}
@@ -135,6 +166,7 @@ export default function QrScanner() {
             </span>
           )}
         </div>
+        {popup && <ScanPopup popup={popup} />}
       </div>
 
       <button
@@ -162,20 +194,6 @@ export default function QrScanner() {
         </button>
       </form>
 
-      {banner && (
-        <div
-          className={`p-4 rounded-xl border text-xs font-semibold ${
-            banner.error
-              ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
-              : banner.success
-              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-              : 'bg-blue-500/10 border-blue-500/30 text-[#0F172A] dark:text-blue-200'
-          }`}
-        >
-          {banner.success && <span className="text-base mr-1">✓</span>}
-          {banner.text}
-        </div>
-      )}
     </div>
   );
 }
