@@ -14,7 +14,7 @@ const DataContext = createContext<DataValue | null>(null);
 export function DataProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
   const uid = profile?.id ?? null;
-  const schedules = useSchedules(uid);
+  const schedules = useSchedules(uid, profile?.role);
   const roster = useRoster(uid);
   const attendance = useAttendance(uid);
 

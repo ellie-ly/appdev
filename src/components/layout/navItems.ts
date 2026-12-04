@@ -26,5 +26,6 @@ export const STUDENT_NAV: NavItem[] = [
 export const ADMIN_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'faculty', label: 'Faculty Registry', icon: Users },
+  { id: 'schedules', label: 'Teacher Schedules', icon: Calendar },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
