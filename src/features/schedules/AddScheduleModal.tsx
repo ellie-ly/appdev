@@ -1,25 +1,40 @@
 import { useState, type FormEvent } from 'react';
 import Modal from '../../components/ui/Modal';
-import { inputCls } from '../../components/ui/inputStyles';
-import { DAYS_ORDER } from '../../constants';
+import { inputCls, labelCls } from '../../components/ui/inputStyles';
+import { COURSES, DAYS_ORDER, SECTION_NUMBERS, YEARS } from '../../constants';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import type { TimeSlot } from '../../types';
 
 interface AddScheduleModalProps {
   onClose: () => void;
+  /** e.g. "BSIT 2-1" — pre-selects the course / year / section */
   defaultSection?: string;
 }
 
 const NEW_SLOT: TimeSlot = { day: 'Monday', start: '09:00', end: '10:30' };
 
+/** "BSIT 2-1" → { course: 'BSIT', year: 2, num: 1 } (falls back to defaults) */
+function parseSection(value: string) {
+  const m = value.match(/^([A-Za-z]+)\s+(\d)-(\d+)$/);
+  return {
+    course: m && COURSES.includes(m[1]) ? m[1] : COURSES[0],
+    year: m && YEARS.includes(Number(m[2])) ? Number(m[2]) : YEARS[0],
+    num: m && SECTION_NUMBERS.includes(Number(m[3])) ? Number(m[3]) : SECTION_NUMBERS[0],
+  };
+}
+
 /** Shared by teacher and student portals. */
 export default function AddScheduleModal({ onClose, defaultSection = '' }: AddScheduleModalProps) {
   const { createSchedule } = useData();
   const showToast = useToast();
+  const initial = parseSection(defaultSection);
+
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
-  const [section, setSection] = useState(defaultSection);
+  const [course, setCourse] = useState(initial.course);
+  const [year, setYear] = useState(initial.year);
+  const [num, setNum] = useState(initial.num);
   const [room, setRoom] = useState('');
   const [slots, setSlots] = useState<TimeSlot[]>([{ ...NEW_SLOT }]);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +47,7 @@ export default function AddScheduleModal({ onClose, defaultSection = '' }: AddSc
     const err = await createSchedule({
       code: code.trim(),
       title: title.trim(),
-      section: section.trim(),
+      section: `${course} ${year}-${num}`, // e.g. "BSIT 2-1"
       room: room.trim(),
       slots,
     });
@@ -44,10 +59,39 @@ export default function AddScheduleModal({ onClose, defaultSection = '' }: AddSc
   return (
     <Modal title="Create Schedule" onClose={onClose}>
       <form onSubmit={handleSubmit} className="p-5 space-y-3">
-        <div className="grid grid-cols-2 gap-2.5">
-          <input required placeholder="Subject Code (e.g. IT 204)" className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} />
-          <input required placeholder="Section (e.g. BSIT 2-A)" className={inputCls} value={section} onChange={(e) => setSection(e.target.value)} />
+        <input required placeholder="Subject Code (e.g. IT 204)" className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} />
+
+        <div className="grid grid-cols-3 gap-2.5">
+          <div>
+            <label className={labelCls}>Course</label>
+            <select className={inputCls} value={course} onChange={(e) => setCourse(e.target.value)}>
+              {COURSES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Year</label>
+            <select className={inputCls} value={year} onChange={(e) => setYear(Number(e.target.value))}>
+              {YEARS.map((y) => (
+                <option key={y} value={y}>
+                  Year {y}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Section</label>
+            <select className={inputCls} value={num} onChange={(e) => setNum(Number(e.target.value))}>
+              {SECTION_NUMBERS.map((n) => (
+                <option key={n} value={n}>
+                  {year}-{n}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <input required placeholder="Subject Title" className={`${inputCls} sm:col-span-2`} value={title} onChange={(e) => setTitle(e.target.value)} />
           <input required placeholder="Room" className={inputCls} value={room} onChange={(e) => setRoom(e.target.value)} />

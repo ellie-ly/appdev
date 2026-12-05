@@ -16,7 +16,7 @@ const EMPTY_SIGNUP: SignupValues = {
   schoolId: '',
   course: 'BSIT',
   year: 1,
-  section: '1-A',
+  section: '1-1',
 };
 
 export default function AuthPage() {

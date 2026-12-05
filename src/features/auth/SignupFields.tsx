@@ -1,4 +1,4 @@
-import { COURSES, YEARS, getSectionsForYear } from '../../constants';
+import { COURSES, YEARS, firstSectionOfYear, getSectionsForYear } from '../../constants';
 import { inputCls, labelCls } from '../../components/ui/inputStyles';
 import type { Role } from '../../types';
 import { cleanStudentNumber } from '../../utils/validation';
@@ -73,7 +73,7 @@ export default function SignupFields({ role, values, onChange }: SignupFieldsPro
                 value={values.year}
                 onChange={(e) => {
                   const yr = Number(e.target.value);
-                  onChange({ ...values, year: yr, section: `${yr}-A` });
+                  onChange({ ...values, year: yr, section: firstSectionOfYear(yr) });
                 }}
               >
                 {YEARS.map((y) => (

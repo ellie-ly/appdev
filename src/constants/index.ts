@@ -2,10 +2,15 @@ import type { TimeSlot } from '../types';
 
 export const COURSES = ['BSIT', 'BSCS', 'BSIS', 'BSED', 'BSBA'];
 export const YEARS = [1, 2, 3, 4];
-export const SECTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+/** Sections are numbers: 1-1, 1-2, … (year-number). Change the length to add/remove sections. */
+export const SECTION_NUMBERS = [1, 2, 3, 4, 5, 6, 7];
 
 export function getSectionsForYear(year: number): string[] {
-  return SECTION_LETTERS.map((ltr) => `${year}-${ltr}`);
+  return SECTION_NUMBERS.map((n) => `${year}-${n}`);
+}
+
+export function firstSectionOfYear(year: number): string {
+  return `${year}-${SECTION_NUMBERS[0]}`;
 }
 
 export const DAYS_ORDER: TimeSlot['day'][] = [

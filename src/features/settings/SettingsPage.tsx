@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { LogOut, Save } from 'lucide-react';
 import PageHeader from '../../components/ui/PageHeader';
 import { cardCls, inputCls, labelCls } from '../../components/ui/inputStyles';
-import { COURSES, YEARS, getSectionsForYear } from '../../constants';
+import { COURSES, YEARS, firstSectionOfYear, getSectionsForYear } from '../../constants';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type { Profile } from '../../types';
@@ -24,7 +24,7 @@ export default function SettingsPage() {
   const [mi, setMi] = useState(profile?.middle_initial ?? '');
   const [course, setCourse] = useState(profile?.department_or_course ?? '');
   const [year, setYear] = useState(profile?.year_level ?? 1);
-  const [section, setSection] = useState(profile?.section ?? '1-A');
+  const [section, setSection] = useState(profile?.section ?? '1-1');
   const [qrBg, setQrBg] = useState(profile?.qr_bg_color ?? '#FFFFFF');
   const [qrFg, setQrFg] = useState(profile?.qr_fg_color ?? '#0F172A');
 
@@ -110,7 +110,7 @@ export default function SettingsPage() {
                   onChange={(e) => {
                     const yr = Number(e.target.value);
                     setYear(yr);
-                    setSection(`${yr}-A`);
+                    setSection(firstSectionOfYear(yr));
                   }}
                 >
                   {YEARS.map((y) => (
